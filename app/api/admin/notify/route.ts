@@ -1,4 +1,16 @@
+import { requireAdminApi } from "@/lib/require-admin-api"
 import { NextRequest, NextResponse } from "next/server"
+
+// Escape dynamic values before embedding them in Telegram or email HTML.
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[char] ?? char)
+}
 
 // Status → user-facing message map
 const STATUS_MESSAGES: Record<string, string> = {
@@ -8,6 +20,9 @@ const STATUS_MESSAGES: Record<string, string> = {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdminApi(req)
+  if (denied) return denied
+
   const { status, userName, userEmail, userTelegram, requestType, amount } =
     await req.json() as {
       status:        string
@@ -58,7 +73,7 @@ export async function POST(req: NextRequest) {
           <p style="font-size:14px;color:#aaa;">${label}Status update</p>
           <div style="background:#1a1d21;border-radius:8px;padding:20px;margin:20px 0;">
             <p style="font-size:18px;font-weight:700;color:#FCD535;margin:0 0 8px;">${status.toUpperCase()}</p>
-            ${amount ? `<p style="color:#aaa;margin:0 0 8px;">Amount: ${amount}</p>` : ""}
+            ${safeAmount ? `<p style="color:#aaa;margin:0 0 8px;">Amount: ${safeAmount}</p>` : ""}
             <p style="color:#ddd;margin:0;">${message}</p>
           </div>
           <p style="font-size:12px;color:#666;">— OG KAAL Admin Team</p>
@@ -70,7 +85,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           from:    "OG KAAL TRADER <noreply@ogkaal.com>",
           to:      [userEmail],
-          subject: `Your ${requestType ?? "request"} status: ${status.toUpperCase()}`,
+          subject: `Your ${safeRequestType || "request"} status: ${status.toUpperCase()}`,
           html:    emailHtml,
         }),
       })
