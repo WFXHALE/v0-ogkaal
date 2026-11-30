@@ -21,8 +21,8 @@ import {
 } from "@/lib/admin-auth"
 import type { SecurityLog } from "@/lib/admin-auth"
 import {
-  getVipSignals, createSignal, deleteSignal,
-  getMemberships, approveMembership,
+  getVipSignals, createSignal, updateSignalStatus, deleteSignal,
+  getMemberships, approveMembership, updateMembershipStatus,
   getPerformanceStats, upsertPerformanceStat,
 } from "@/lib/membership-store"
 import {
