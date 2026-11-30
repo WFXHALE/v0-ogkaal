@@ -36,8 +36,10 @@ export async function POST(req: NextRequest) {
   const message = STATUS_MESSAGES[status]
   if (!message) return NextResponse.json({ ok: false, error: "Unknown status" }, { status: 400 })
 
-  const label    = requestType ? `[${String(requestType).toUpperCase()}] ` : ""
-  const amtLine  = amount ? `\nAmount: ${amount}` : ""
+  const safeRequestType = requestType ? escapeHtml(String(requestType).slice(0, 80)) : ""
+  const safeAmount = amount ? escapeHtml(String(amount).slice(0, 80)) : ""
+  const label    = safeRequestType ? `[${safeRequestType.toUpperCase()}] ` : ""
+  const amtLine  = safeAmount ? `\nAmount: ${safeAmount}` : ""
   const fullText =
     `<b>OG KAAL TRADER — Update</b>\n\n` +
     `${label}Status: <b>${status.toUpperCase()}</b>${amtLine}\n\n` +
