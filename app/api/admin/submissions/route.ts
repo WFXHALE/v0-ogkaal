@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { query, queryOne } from "@/lib/db"
+import { getDashboardSession } from "@/lib/dashboard-session"
 import { requireAdminApi } from "@/lib/require-admin-api"
 
 function normalize(r: Record<string, unknown>) {
@@ -28,9 +29,28 @@ function normalize(r: Record<string, unknown>) {
   }
 }
 
+const ALLOWED_SUBMISSION_TYPES = new Set(["usdt_p2p", "funded_account", "mentorship", "vip_membership", "support", "other"])
+
 export async function POST(req: NextRequest) {
   try {
     const b = await req.json()
+    const type = String(b.type ?? "")
+    if (!ALLOWED_SUBMISSION_TYPES.has(type)) {
+      return NextResponse.json({ ok: false, error: "Unsupported submission type." }, { status: 400 })
+    }
+
+    // Never trust a client-supplied owner ID. Only the signed dashboard cookie
+    // can associate this public submission with a dashboard account.
+    const userId = getDashboardSession(req)?.sub ?? null
+    const ipAddress = req.headers.get("x-real-ip")
+      || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+      || "Unknown"
+    const location = [
+      req.headers.get("x-vercel-ip-city"),
+      req.headers.get("x-vercel-ip-country-region"),
+      req.headers.get("x-vercel-ip-country"),
+    ].filter(Boolean).join(", ") || "Unknown"
+
     const submittedUtr = String(b.utr ?? "").trim()
     let duplicateUtr = false
     if (submittedUtr) {
@@ -42,6 +62,9 @@ export async function POST(req: NextRequest) {
         [submittedUtr],
       )
       duplicateUtr = Boolean(existing)
+      if (duplicateUtr) {
+        return NextResponse.json({ ok: false, error: "This payment reference has already been submitted." }, { status: 409 })
+      }
     }
     await query(
       `INSERT INTO admin_submissions
@@ -51,15 +74,15 @@ export async function POST(req: NextRequest) {
          payment_method, amount, utr, user_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
       [
-        b.type           ?? null,
+        type,
         b.name           ?? null,
         b.email          ?? null,
         b.phone          ?? null,
         b.telegram       ?? null,
         JSON.stringify(b.details ?? {}),
-        b.status         ?? "pending",
-        b.ip_address     ?? null,
-        b.location       ?? null,
+        "pending",
+        ipAddress,
+        location,
         b.wallet_address ?? null,
         b.upi_id         ?? null,
         b.inr_equivalent ?? null,
@@ -68,7 +91,7 @@ export async function POST(req: NextRequest) {
         b.payment_method ?? b.paymentMethod ?? null,
         b.amount         ?? null,
         b.utr            ?? null,
-        b.user_id        ?? b.userId ?? null,
+        userId,
       ],
     )
     return NextResponse.json({ ok: true, duplicateUtr, status: "pending" })
