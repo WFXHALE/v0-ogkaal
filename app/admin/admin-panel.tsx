@@ -2528,8 +2528,8 @@ export default function AdminPanel() {
                     <td className="py-3 px-4 text-xs text-muted-foreground">{log.email}</td>
                     <td className="py-3 px-4 font-mono text-xs text-muted-foreground">{log.ipAddress || "—"}</td>
                     <td className="py-3 px-4">
-                      <span className={`inline-flex px-2 py-0.5 rounded border text-xs font-medium ${log.success ? "bg-green-500/10 text-green-400 border-green-500/30" : "bg-red-500/10 text-red-400 border-red-500/30"}`}>
-                        {log.success ? "Success" : "Failed"}
+                      <span className={`inline-flex px-2 py-0.5 rounded border text-xs font-medium ${log.type === "login_failed" ? "bg-red-500/10 text-red-400 border-red-500/30" : log.type === "login_success" ? "bg-green-500/10 text-green-400 border-green-500/30" : "bg-secondary/60 text-muted-foreground border-border"}`}>
+                        {log.type === "login_failed" ? "Failed" : log.type === "login_success" ? "Success" : "Event"}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs text-muted-foreground whitespace-nowrap">{timeAgo(log.timestamp)}</td>
