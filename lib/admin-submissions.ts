@@ -194,7 +194,6 @@ export async function saveSubmission(data: SubmissionData): Promise<void> {
         payment_method:  String(data.details.paymentMethod  ?? "") || null,
         amount:          String(data.details.amount         ?? "") || null,
         utr:             String(data.details.utrNumber      ?? "") || null,
-        user_id:         String(data.details.userId         ?? "") || null,
       }),
     })
     if (!res.ok) {
