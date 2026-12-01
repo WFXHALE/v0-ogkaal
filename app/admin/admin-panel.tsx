@@ -22,7 +22,7 @@ import {
 import type { SecurityLog } from "@/lib/admin-auth"
 import {
   getVipSignals, createSignal, updateSignalStatus, deleteSignal,
-  getMemberships, approveMembership,
+  getMemberships, updateMembershipStatus, approveMembership,
   getPerformanceStats, upsertPerformanceStat,
 } from "@/lib/membership-store"
 import {
