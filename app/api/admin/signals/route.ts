@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { query } from "@/lib/db"
+import { query, queryOne } from "@/lib/db"
+import { getDashboardSession } from "@/lib/dashboard-session"
+import { verifyAdminSessionToken } from "@/lib/admin-session"
+import { requireAdminApi } from "@/lib/require-admin-api"
 
 function normalize(r: Record<string, unknown>) {
   return {
@@ -19,12 +22,36 @@ function normalize(r: Record<string, unknown>) {
 }
 
 /** GET /api/admin/signals — list all VIP signals */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const isAdmin = await verifyAdminSessionToken(req.cookies.get("admin_session")?.value)
+  if (!isAdmin) {
+    const session = getDashboardSession(req)
+    if (!session) {
+      return NextResponse.json({ ok: false, error: "Sign in required" }, { status: 401, headers: { "Cache-Control": "no-store" } })
+    }
+
+    const membership = await queryOne<Record<string, unknown>>(
+      `SELECT plan, status, expires_at
+       FROM memberships
+       WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [session.sub, session.email],
+    )
+    const expiry = membership?.expires_at ? Date.parse(String(membership.expires_at)) : Number.NaN
+    const expired = Number.isFinite(expiry) && expiry <= Date.now()
+    const plan = String(membership?.plan ?? "").trim().toUpperCase()
+    const active = String(membership?.status ?? "").trim().toLowerCase() === "active"
+    if (!membership || !active || !["VIP", "VIP GROUP"].includes(plan) || expired) {
+      return NextResponse.json({ ok: false, error: "An active VIP membership is required" }, { status: 403, headers: { "Cache-Control": "no-store" } })
+    }
+  }
+
   try {
     const rows = await query(
       "SELECT * FROM vip_signals ORDER BY created_at DESC LIMIT 200",
     )
-    return NextResponse.json({ ok: true, data: rows.map(normalize) })
+    return NextResponse.json({ ok: true, data: rows.map(normalize) }, { headers: { "Cache-Control": "private, no-store" } })
   } catch (err) {
     return NextResponse.json({ ok: false, error: String(err) }, { status: 500 })
   }
@@ -32,6 +59,8 @@ export async function GET() {
 
 /** POST /api/admin/signals — create a new signal */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdminApi(req)
+  if (denied) return denied
   try {
     const b = await req.json()
     if (!b.pair || !b.entry) {
@@ -63,6 +92,8 @@ export async function POST(req: NextRequest) {
 
 /** PATCH /api/admin/signals — update status/result */
 export async function PATCH(req: NextRequest) {
+  const denied = await requireAdminApi(req)
+  if (denied) return denied
   try {
     const b = await req.json()
     if (!b.id) return NextResponse.json({ ok: false, error: "Missing id" }, { status: 400 })
@@ -95,6 +126,8 @@ export async function PATCH(req: NextRequest) {
 
 /** DELETE /api/admin/signals — delete signal permanently */
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdminApi(req)
+  if (denied) return denied
   try {
     const { id } = await req.json()
     if (!id) return NextResponse.json({ ok: false, error: "Missing id" }, { status: 400 })
