@@ -101,49 +101,40 @@ export interface JournalEntry {
 // ── Memberships ───────────────────────────────────────────────────────────────
 
 export async function getMemberships(): Promise<Membership[]> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from("memberships")
-    .select("*")
-    .order("created_at", { ascending: false })
-  if (error) { console.error("[membership-store] getMemberships:", error); return [] }
-  return (data || []).map(mapMembership)
+  try {
+    const response = await fetch("/api/admin/memberships", { cache: "no-store" })
+    const payload = await response.json()
+    if (!response.ok || !payload.ok) return []
+    return (payload.data ?? []) as Membership[]
+  } catch (err) {
+    console.error("[membership-store] getMemberships:", err)
+    return []
+  }
 }
 
 export async function getMembershipByEmail(email: string): Promise<Membership | null> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from("memberships")
-    .select("*")
-    .eq("email", email)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single()
-  if (error) return null
-  return data ? mapMembership(data) : null
+  const memberships = await getMemberships()
+  return memberships.find(m => m.userEmail.toLowerCase() === email.toLowerCase()) ?? null
 }
 
 export async function getMembershipByUserId(userId: string): Promise<Membership | null> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from("memberships")
-    .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single()
-  if (error) return null
-  return data ? mapMembership(data) : null
+  const memberships = await getMemberships()
+  return memberships.find(m => m.userId === userId) ?? null
 }
 
 export async function updateMembershipStatus(id: string, status: MembershipStatus, expiresAt?: string, joinedAt?: string): Promise<boolean> {
-  const supabase = createClient()
-  const updates: Record<string, unknown> = { status }
-  if (expiresAt) updates.expires_at = expiresAt
-  if (joinedAt)  updates.joined_at  = joinedAt
-  const { error } = await supabase.from("memberships").update(updates).eq("id", id)
-  if (error) { console.error("[membership-store] updateMembershipStatus:", error); return false }
-  return true
+  try {
+    const response = await fetch("/api/admin/memberships", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status, expiresAt, joinedAt }),
+    })
+    const payload = await response.json()
+    return response.ok && Boolean(payload.ok)
+  } catch (err) {
+    console.error("[membership-store] updateMembershipStatus:", err)
+    return false
+  }
 }
 
 // ── Approve payment → activate membership with correct dates ──────────────────
@@ -161,142 +152,123 @@ export async function approveMembership(
   plan: string,
   submissionId?: string,
 ): Promise<{ joinedAt: string; expiresAt: string } | null> {
-  const supabase = createClient()
   const now = new Date()
   const joinedAt = now.toISOString()
-
   const durationMonths = PLAN_DURATIONS_MONTHS[plan] ?? 1
-  const exp = new Date(now)
-  exp.setMonth(exp.getMonth() + durationMonths)
-  const expiresAt = exp.toISOString()
+  const expiry = new Date(now)
+  expiry.setMonth(expiry.getMonth() + durationMonths)
+  const expiresAt = expiry.toISOString()
 
-  const { error } = await supabase
-    .from("memberships")
-    .update({ status: "active", joined_at: joinedAt, expires_at: expiresAt })
-    .eq("id", membershipId)
+  try {
+    const response = await fetch("/api/admin/memberships", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: membershipId, status: "active", joinedAt, expiresAt }),
+    })
+    const payload = await response.json()
+    if (!response.ok || !payload.ok) return null
 
-  if (error) { console.error("[membership-store] approveMembership:", error); return null }
-
-  // Also mark the admin_submission as approved if provided
-  if (submissionId) {
-    await supabase
-      .from("admin_submissions")
-      .update({ status: "approved" })
-      .eq("id", submissionId)
-  }
-
-  return { joinedAt, expiresAt }
-}
-
-function mapMembership(row: Record<string, unknown>): Membership {
-  return {
-    id: String(row.id),
-    userId: String(row.user_id ?? ""),
-    userEmail: String(row.email ?? ""),
-    userName: String(row.name ?? ""),
-    plan: (row.plan as MembershipPlan) ?? "Free",
-    status: (row.status as MembershipStatus) ?? "none",
-    joinDate: String(row.joined_at ?? row.created_at ?? ""),
-    expiryDate: row.expires_at ? String(row.expires_at) : null,
-    amountPaid: row.amount ? String(row.amount) : undefined,
-    notes: row.notes ? String(row.notes) : undefined,
-    createdAt: String(row.created_at ?? ""),
+    if (submissionId) {
+      const submissionResponse = await fetch("/api/admin/submissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: submissionId, status: "approved" }),
+      })
+      if (!submissionResponse.ok) console.error("[membership-store] membership activated but submission status update failed.")
+    }
+    return { joinedAt, expiresAt }
+  } catch (err) {
+    console.error("[membership-store] approveMembership:", err)
+    return null
   }
 }
 
 // ── VIP Signals ───────────────────────────────────────────────────────────────
 
 export async function getVipSignals(): Promise<VipSignal[]> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from("vip_signals")
-    .select("*")
-    .order("created_at", { ascending: false })
-  if (error) { console.error("[membership-store] getVipSignals:", error); return [] }
-  return (data || []).map(mapSignal)
+  try {
+    const response = await fetch("/api/admin/signals", { cache: "no-store" })
+    const payload = await response.json()
+    if (!response.ok || !payload.ok) return []
+    return (payload.data ?? []) as VipSignal[]
+  } catch (err) {
+    console.error("[membership-store] getVipSignals:", err)
+    return []
+  }
 }
 
 export async function createSignal(s: Omit<VipSignal, "id" | "createdAt">): Promise<VipSignal | null> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from("vip_signals")
-    .insert({
-      pair: s.pair,
-      entry: s.entry,
-      stop_loss: s.stopLoss,
-      take_profit: s.takeProfit,
-      direction: s.direction,
-      status: s.status ?? "active",
-      result: s.result,
-      pips: s.pips,
-      source: s.source,
-      notes: s.notes,
+  try {
+    const response = await fetch("/api/admin/signals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(s),
     })
-    .select()
-    .single()
-  if (error) { console.error("[membership-store] createSignal:", error); return null }
-  return data ? mapSignal(data) : null
+    const payload = await response.json()
+    return response.ok && payload.ok ? payload.data as VipSignal : null
+  } catch (err) {
+    console.error("[membership-store] createSignal:", err)
+    return null
+  }
 }
 
 export async function updateSignalStatus(id: string, status: VipSignal["status"], result?: string): Promise<boolean> {
-  const supabase = createClient()
-  const { error } = await supabase
-    .from("vip_signals")
-    .update({ status, result })
-    .eq("id", id)
-  return !error
+  try {
+    const response = await fetch("/api/admin/signals", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status, result }),
+    })
+    const payload = await response.json()
+    return response.ok && Boolean(payload.ok)
+  } catch (err) {
+    console.error("[membership-store] updateSignalStatus:", err)
+    return false
+  }
 }
 
 export async function deleteSignal(id: string): Promise<boolean> {
-  const supabase = createClient()
-  const { error } = await supabase.from("vip_signals").delete().eq("id", id)
-  return !error
-}
-
-function mapSignal(row: Record<string, unknown>): VipSignal {
-  return {
-    id: String(row.id),
-    pair: String(row.pair ?? ""),
-    entry: String(row.entry ?? ""),
-    stopLoss: String(row.stop_loss ?? ""),
-    takeProfit: String(row.take_profit ?? ""),
-    direction: (row.direction as "BUY" | "SELL") ?? "BUY",
-    status: (row.status as VipSignal["status"]) ?? "active",
-    result: row.result ? String(row.result) : undefined,
-    pips: row.pips != null ? Number(row.pips) : undefined,
-    source: row.source ? String(row.source) : undefined,
-    notes: row.notes ? String(row.notes) : undefined,
-    createdAt: String(row.created_at ?? ""),
+  try {
+    const response = await fetch("/api/admin/signals", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    })
+    const payload = await response.json()
+    return response.ok && Boolean(payload.ok)
+  } catch (err) {
+    console.error("[membership-store] deleteSignal:", err)
+    return false
   }
 }
 
 // ── Performance Stats ─────────────────────────────────────────────────────────
 
 export async function getPerformanceStats(): Promise<PerformanceStat[]> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from("performance_stats")
-    .select("*")
-    .order("year", { ascending: true })
-  if (error) { console.error("[membership-store] getPerformanceStats:", error); return [] }
-  return (data || []).map(mapStat)
+  try {
+    const response = await fetch("/api/performance", { cache: "no-store" })
+    const payload = await response.json()
+    if (!response.ok || !payload.ok) return []
+    return (payload.data ?? []).map(mapStat)
+  } catch (err) {
+    console.error("[membership-store] getPerformanceStats:", err)
+    return []
+  }
 }
 
 export async function upsertPerformanceStat(s: Omit<PerformanceStat, "id" | "createdAt">): Promise<boolean> {
-  const supabase = createClient()
-  const { error } = await supabase
-    .from("performance_stats")
-    .upsert({
-      month: s.month,
-      year: s.year,
-      profit_pct: s.profitPercent,
-      win_rate: s.winRate,
-      total_trades: s.totalTrades,
-      wins: s.wins,
-      losses: s.losses,
-      notes: s.notes,
-    }, { onConflict: "month,year" })
-  return !error
+  try {
+    const response = await fetch("/api/admin/performance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(s),
+    })
+    const payload = await response.json()
+    return response.ok && Boolean(payload.ok)
+  } catch (err) {
+    console.error("[membership-store] upsertPerformanceStat:", err)
+    return false
+  }
 }
 
 function mapStat(row: Record<string, unknown>): PerformanceStat {

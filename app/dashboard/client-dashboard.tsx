@@ -25,7 +25,6 @@ import { BackButton } from "@/components/back-button"
 import { LanguagePicker } from "@/components/language-picker"
 import { useLanguage } from "@/contexts/language-context"
 import { translateDashboardText as td } from "@/lib/dashboard-i18n"
-import { createClient } from "@/lib/supabase/client"
 import { PushNotificationBell } from "@/components/push-notification-bell"
 import { NotificationSettingsPanel } from "@/components/notification-settings-panel"
 
@@ -748,42 +747,42 @@ export default function ClientDashboard() {
     return () => { cancelled = true }
   }, [])
 
-  const loadData = useCallback(async (s: DashboardSession) => {
+  const loadData = useCallback(async (_s: DashboardSession) => {
     setLoading(true)
-    const supabase = createClient()
+    try {
+      const response = await fetch("/api/dashboard/overview", { cache: "no-store" })
+      const payload = await response.json()
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error ?? "Could not load dashboard data.")
+      }
 
-    const { data: mems } = await supabase
-      .from("memberships")
-      .select("*")
-      .or(`email.eq.${s.email},user_id.eq.${s.userId}`)
-      .order("created_at", { ascending: false })
-    const all = mems ?? []
-    setVipMem(all.find((m: Record<string, unknown>) => String(m.plan ?? "").toLowerCase().includes("vip")) ?? null)
-    setMentorMem(all.find((m: Record<string, unknown>) => String(m.plan ?? "").toLowerCase().includes("mentor")) ?? null)
+      const all = (payload.memberships ?? []) as Record<string, unknown>[]
+      setVipMem(all.find(m => String(m.plan ?? "").toLowerCase().includes("vip")) ?? null)
+      setMentorMem(all.find(m => String(m.plan ?? "").toLowerCase().includes("mentor")) ?? null)
+      setPayments((payload.payments ?? []) as Record<string, unknown>[])
 
-    const { data: payData } = await supabase
-      .from("admin_submissions")
-      .select("id,created_at,payment_method,amount,utr,status,type")
-      .or(`email.eq.${s.email},user_id.eq.${s.userId}`)
-      .order("created_at", { ascending: false })
-      .limit(30)
-    setPayments(payData ?? [])
+      const buyData = (payload.buyOrders ?? []) as Record<string, unknown>[]
+      const sellData = (payload.sellOrders ?? []) as Record<string, unknown>[]
+      const combined: Record<string, unknown>[] = [
+        ...buyData.map(o => ({ ...o, _type: "Buy" })),
+        ...sellData.map(o => ({ ...o, _type: "Sell" })),
+      ].sort((a, b) => new Date(String(b.created_at ?? "")).getTime() - new Date(String(a.created_at ?? "")).getTime())
+      setUsdtOrders(combined)
 
-    const [{ data: buyData }, { data: sellData }] = await Promise.all([
-      supabase.from("usdt_buy_requests").select("*").or(`email.eq.${s.email},user_id.eq.${s.userId}`).order("created_at", { ascending: false }),
-      supabase.from("usdt_sell_requests").select("*").or(`email.eq.${s.email},user_id.eq.${s.userId}`).order("created_at", { ascending: false }),
-    ])
-    const combined: Record<string, unknown>[] = [
-      ...(buyData ?? []).map((o: Record<string, unknown>) => ({ ...o, _type: "Buy" })),
-      ...(sellData ?? []).map((o: Record<string, unknown>) => ({ ...o, _type: "Sell" })),
-    ].sort((a: Record<string, unknown>, b: Record<string, unknown>) => new Date(String(b.created_at)).getTime() - new Date(String(a.created_at)).getTime())
-    setUsdtOrders(combined)
-
-    const [sigs, stats] = await Promise.all([getVipSignals(), getPerformanceStats()])
-    setSignals(sigs.filter(sig => sig.status === "active").slice(0, 5))
-    setPerfStats(stats.slice(-6))
-
-    setLoading(false)
+      const [sigs, stats] = await Promise.all([getVipSignals(), getPerformanceStats()])
+      setSignals(sigs.filter(sig => sig.status === "active").slice(0, 5))
+      setPerfStats(stats.slice(-6))
+    } catch (err) {
+      console.error("[dashboard] load data failed:", err)
+      setVipMem(null)
+      setMentorMem(null)
+      setPayments([])
+      setUsdtOrders([])
+      setSignals([])
+      setPerfStats([])
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => { if (session) loadData(session) }, [session, loadData])
