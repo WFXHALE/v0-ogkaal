@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
         minutes_before: minutesBefore,
         notified: false,
       },
-      { onConflict: "user_id,event_id" },
+      { onConflict: "user_id,event_id,minutes_before" },
     )
     .select()
     .single()
