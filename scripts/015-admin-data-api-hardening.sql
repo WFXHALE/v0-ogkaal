@@ -1,5 +1,5 @@
 -- Phase 1 follow-up: move admin submissions, notifications, memberships, VIP signals, performance,
--- push notifications, FCM tokens and calendar-alert ownership.
+-- dashboard users, push notifications, FCM tokens and calendar-alert ownership.
 --
 -- The current application serves these datasets through server routes:
 -- - admin_submissions: public pending-only POST; admin-only GET/PATCH/DELETE
@@ -7,6 +7,7 @@
 -- - memberships: signed-dashboard membership check; signed-admin management
 -- - vip_signals: active-VIP read; signed-admin management
 -- - performance_stats: public read-only API; signed-admin writes
+-- - dashboard_users: login, registration, profile and KYC use signed server APIs
 -- - push_notifications/fcm_tokens: signed-dashboard and signed-admin server APIs
 -- - calendar_alerts: Supabase Auth user-owned RLS; the API ignores client user_id
 -- Server-side PostgreSQL connections are not affected by these Data API grants.
@@ -24,6 +25,7 @@ ALTER TABLE public.vip_signals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.performance_stats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.push_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.fcm_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.dashboard_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.calendar_alerts ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL PRIVILEGES ON TABLE
@@ -33,8 +35,11 @@ REVOKE ALL PRIVILEGES ON TABLE
   public.vip_signals,
   public.performance_stats,
   public.push_notifications,
-  public.fcm_tokens
+  public.fcm_tokens,
+  public.dashboard_users
 FROM PUBLIC, anon, authenticated;
+
+DROP POLICY IF EXISTS anon_all_dashboard_users ON public.dashboard_users;
 
 -- Calendar alerts remain available to authenticated Supabase users, but only
 -- for rows whose user_id matches auth.uid(). The server route never accepts a
