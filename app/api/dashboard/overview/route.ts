@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
       query<Record<string, unknown>>(
         `SELECT id, user_id, email, name, plan, status, joined_at, expires_at, amount, notes, created_at
          FROM memberships
-         WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+         WHERE user_id = $1 OR (user_id IS NULL AND LOWER(email) = LOWER($2))
          ORDER BY created_at DESC
          LIMIT 100`,
         [session.sub, session.email],
@@ -23,21 +23,21 @@ export async function GET(req: NextRequest) {
       query<Record<string, unknown>>(
         `SELECT id, created_at, payment_method, amount, utr, status, type
          FROM admin_submissions
-         WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+         WHERE user_id = $1 OR (user_id IS NULL AND LOWER(email) = LOWER($2))
          ORDER BY created_at DESC
          LIMIT 30`,
         [session.sub, session.email],
       ),
       query<Record<string, unknown>>(
         `SELECT * FROM usdt_buy_requests
-         WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+         WHERE user_id = $1 OR (user_id IS NULL AND LOWER(email) = LOWER($2))
          ORDER BY created_at DESC
          LIMIT 100`,
         [session.sub, session.email],
       ),
       query<Record<string, unknown>>(
         `SELECT * FROM usdt_sell_requests
-         WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+         WHERE user_id = $1 OR (user_id IS NULL AND LOWER(email) = LOWER($2))
          ORDER BY created_at DESC
          LIMIT 100`,
         [session.sub, session.email],
