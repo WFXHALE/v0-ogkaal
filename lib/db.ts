@@ -1,17 +1,16 @@
 /**
  * Shared PostgreSQL client — uses the Supabase session pooler over IPv4.
  *
- * The ENETUNREACH error occurs because Node resolves the Supabase host to an
- * IPv6 address in environments that don't support IPv6 outbound (Vercel
- * serverless). Forcing dns.lookup family:4 makes pg always connect via IPv4.
+ * Vercel serverless functions need an IPv4-reachable database endpoint. The
+ * Supabase Vercel integration supplies the session-pooler host
+ * (aws-<region>-<zone>.pooler.supabase.com); use its session port 6543.
  *
  * Connection priority:
- *   1. POSTGRES_URL (Supabase pooler — port 6543, set by the Vercel integration)
- *   2. Individual POSTGRES_HOST/USER/PASSWORD/DATABASE vars
+ *   1. Individual POSTGRES_HOST/USER/PASSWORD/DATABASE vars from the integration
+ *   2. POSTGRES_URL (pooler URL, with integration query parameters removed)
  *   3. POSTGRES_URL_NON_POOLING (last resort)
  */
 import { Pool } from "pg"
-import dns from "dns"
 
 const g = globalThis as typeof globalThis & {
   _pgPool?: Pool
@@ -19,33 +18,21 @@ const g = globalThis as typeof globalThis & {
 }
 
 function buildConnectionString(): string {
-  // Priority 1: build from individual vars — these are always clean and correct.
-  // The Supabase Vercel integration always sets all four of these.
   const host     = process.env.POSTGRES_HOST
   const user     = process.env.POSTGRES_USER
   const password = process.env.POSTGRES_PASSWORD
   const database = process.env.POSTGRES_DATABASE
 
   if (host && user && password && database) {
-    // Use port 6543 (Supabase session pooler — IPv4-reachable in serverless).
-    // Port 5432 is the direct connection and resolves to IPv6, which causes
-    // ENETUNREACH in Vercel sandbox environments.
     return `postgresql://${user}:${encodeURIComponent(password)}@${host}:6543/${database}`
   }
 
-  // Priority 2: POSTGRES_URL — BUT the Supabase Vercel integration appends
-  // `?supa=base-pooler.x` which pg parses as part of the database name
-  // (producing `postgres&supa=base-pooler.x`).  Strip ALL query params and
-  // force port 6543.
   const poolingUrl = process.env.POSTGRES_URL
   if (poolingUrl) {
-    // Remove everything after ? (all query params including &supa=...)
     const clean = poolingUrl.split("?")[0]
-    // Ensure port is 6543 (pooler, IPv4) not 5432 (direct, IPv6)
-    return clean.replace(/:5432\//, ":6543/").replace(/:6543\//, ":6543/")
+    return clean.replace(/:5432\//, ":6543/")
   }
 
-  // Priority 3: non-pooling URL — also strip query params and switch to pooler port
   const nonPooling = process.env.POSTGRES_URL_NON_POOLING
   if (nonPooling) {
     return nonPooling.split("?")[0].replace(/:5432\//, ":6543/")
@@ -68,14 +55,9 @@ export function getDb(): Pool {
   if (!g._pgPool) {
     g._pgPool = new Pool({
       connectionString: connStr,
-      ssl:  { rejectUnauthorized: false },
-      max:  5,
+      ssl: { rejectUnauthorized: false },
+      max: 5,
       idleTimeoutMillis: 30_000,
-      // Force IPv4: prevents ENETUNREACH when the host resolves to an IPv6 address
-      // in environments that only have IPv4 outbound connectivity (e.g. Vercel).
-      lookup: (hostname, options, callback) => {
-        dns.lookup(hostname, { ...options, family: 4 }, callback)
-      },
     })
     g._pgPoolKey = connStr
 
@@ -93,7 +75,7 @@ export async function query<T = Record<string, unknown>>(
   sql: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  const db  = getDb()
+  const db = getDb()
   const res = await db.query(sql, params)
   return res.rows as T[]
 }
