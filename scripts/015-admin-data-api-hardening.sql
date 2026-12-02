@@ -12,7 +12,9 @@
 -- - calendar_alerts: Supabase Auth user-owned RLS; the API ignores client user_id
 -- Server-side PostgreSQL connections are not affected by these Data API grants.
 --
--- Review the deployed client code and test the admin inbox before applying.
+-- APPLY ONLY AFTER the server-API code in this PR (or an equivalent release)
+-- is deployed and authenticated dashboard, admin, push and calendar tests pass.
+-- Applying this before that rollout will break older clients that use the anon key.
 -- This script is additive/reversible: restore access only by deliberately
 -- recreating the policies and grants that are removed below.
 
