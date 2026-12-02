@@ -91,6 +91,18 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- Release the old reservation before inserting a changed reference. If the
+  -- new reference is already reserved, the exception below rolls this delete
+  -- back with the statement, preserving the original reservation.
+  IF TG_OP = 'UPDATE'
+     AND old_utr IS NOT NULL
+     AND old_utr <> new_utr THEN
+    DELETE FROM public.submitted_utr_registry
+    WHERE normalized_utr = old_utr
+      AND source_table = TG_TABLE_NAME
+      AND source_id = NEW.id::text;
+  END IF;
+
   INSERT INTO public.submitted_utr_registry (normalized_utr, source_table, source_id)
   VALUES (new_utr, TG_TABLE_NAME, NEW.id::text)
   ON CONFLICT (normalized_utr) DO NOTHING;
@@ -109,15 +121,6 @@ BEGIN
         USING ERRCODE = '23505',
               CONSTRAINT = 'submitted_utr_registry_pkey';
     END IF;
-  END IF;
-
-  IF TG_OP = 'UPDATE'
-     AND old_utr IS NOT NULL
-     AND old_utr <> new_utr THEN
-    DELETE FROM public.submitted_utr_registry
-    WHERE normalized_utr = old_utr
-      AND source_table = TG_TABLE_NAME
-      AND source_id = NEW.id::text;
   END IF;
 
   RETURN NEW;
