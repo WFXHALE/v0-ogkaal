@@ -261,7 +261,6 @@ export default function UsdtP2PPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId: currentUser.id,
           name: formData.fullName || currentUser.fullName,
           email: formData.email || currentUser.email,
           phone: formData.phone || currentUser.phone,
@@ -280,7 +279,6 @@ export default function UsdtP2PPage() {
         email: formData.email || currentUser.email,
         phone: formData.phone || currentUser.phone,
         details: {
-          userId: currentUser.id,
           action: "buy",
           amount: `${formData.usdtAmount} USDT`,
           paymentMethod: formData.paymentMethod,
@@ -960,7 +958,6 @@ export default function UsdtP2PPage() {
                               method: "POST",
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({
-                                userId:             currentUser?.id,
                                 email:              currentUser?.email,
                                 name:               sellFormData.name || currentUser?.fullName || "Sell Request",
                                 phone:              sellFormData.phone,
@@ -986,7 +983,6 @@ export default function UsdtP2PPage() {
                           // Also save to admin_submissions + fire Telegram notification
                           await saveSubmission({
                             type: "usdt_p2p",
-                            userId: currentUser?.id,
                             email: currentUser?.email,
                             name: sellFormData.name || currentUser?.fullName || "Sell Request",
                             telegram: sellFormData.telegram,

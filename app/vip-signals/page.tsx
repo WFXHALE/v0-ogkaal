@@ -89,9 +89,7 @@ export default function VipSignalsPage() {
       if (!user) { router.replace("/community"); return }
 
       // Use server-side API routes — never call Supabase client directly from browser
-      const memRes = await fetch(
-        `/api/memberships/check?userId=${encodeURIComponent(user.id)}&email=${encodeURIComponent(user.email)}`,
-      ).then(r => r.json()).catch(() => ({ ok: false, membership: null }))
+      const memRes = await fetch("/api/memberships/check", { cache: "no-store" }).then(r => r.json()).catch(() => ({ ok: false, membership: null }))
 
       const m = memRes.membership as { status: string; plan: string } | null
       const canAccess = m?.status === "active" && (m.plan === "VIP" || m.plan === "VIP Group")

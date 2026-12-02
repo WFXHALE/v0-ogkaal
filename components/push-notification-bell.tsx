@@ -1,11 +1,10 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
 import {
   Bell, X, CheckCheck, Megaphone, GraduationCap, Tag,
   ShieldCheck, ArrowLeftRight, Users, TrendingUp, Loader2,
 } from "lucide-react"
-import { createClient } from "@/lib/supabase/client"
 
 export type PushNotifType =
   | "announcement" | "mentorship" | "discount" | "kyc"
@@ -44,46 +43,36 @@ export function PushNotificationBell({ userId }: { userId: string }) {
   const [items, setItems]     = useState<PushNotification[]>([])
   const [loading, setLoading] = useState(true)
   const panelRef              = useRef<HTMLDivElement>(null)
-  const supabase              = createClient()
   const unread                = items.filter(n => !n.read).length
 
-  // Initial fetch
-  useEffect(() => {
+  const loadNotifications = useCallback(async () => {
     if (!userId) return
-    supabase
-      .from("push_notifications")
-      .select("*")
-      .eq("recipient_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(40)
-      .then(({ data }) => {
-        setItems((data as PushNotification[]) ?? [])
-        setLoading(false)
-      })
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    try {
+      const response = await fetch("/api/dashboard/push-notifications", { cache: "no-store" })
+      if (!response.ok) {
+        setItems([])
+        return
+      }
+      const payload = await response.json() as { data?: PushNotification[] }
+      setItems(payload.data ?? [])
+    } catch (error) {
+      console.error("[push notifications] load failed:", error)
+    } finally {
+      setLoading(false)
+    }
   }, [userId])
 
-  // Real-time subscription
+  // The signed dashboard API scopes every read to the HttpOnly session.
   useEffect(() => {
-    if (!userId) return
-    const channel = supabase
-      .channel(`push_notifs_${userId}`)
-      .on(
-        "postgres_changes",
-        {
-          event:  "INSERT",
-          schema: "public",
-          table:  "push_notifications",
-          filter: `recipient_id=eq.${userId}`,
-        },
-        (payload) => {
-          setItems(prev => [payload.new as PushNotification, ...prev])
-        }
-      )
-      .subscribe()
-    return () => { supabase.removeChannel(channel) }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId])
+    if (!userId) {
+      setItems([])
+      setLoading(false)
+      return
+    }
+    void loadNotifications()
+    const interval = window.setInterval(() => { void loadNotifications() }, 30_000)
+    return () => window.clearInterval(interval)
+  }, [userId, loadNotifications])
 
   // Close on outside click
   useEffect(() => {
@@ -95,18 +84,22 @@ export function PushNotificationBell({ userId }: { userId: string }) {
   }, [open])
 
   const markAllRead = async () => {
-    await supabase
-      .from("push_notifications")
-      .update({ read: true })
-      .eq("recipient_id", userId)
-      .eq("read", false)
-    setItems(prev => prev.map(n => ({ ...n, read: true })))
+    const response = await fetch("/api/dashboard/push-notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markAll: true }),
+    })
+    if (response.ok) setItems(prev => prev.map(n => ({ ...n, read: true })))
   }
 
   const markRead = async (id: string) => {
     if (items.find(n => n.id === id)?.read) return
-    await supabase.from("push_notifications").update({ read: true }).eq("id", id)
-    setItems(prev => prev.map(n => n.id === id ? { ...n, read: true } : n))
+    const response = await fetch("/api/dashboard/push-notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    })
+    if (response.ok) setItems(prev => prev.map(n => n.id === id ? { ...n, read: true } : n))
   }
 
   return (

@@ -25,7 +25,6 @@ import { BackButton } from "@/components/back-button"
 import { LanguagePicker } from "@/components/language-picker"
 import { useLanguage } from "@/contexts/language-context"
 import { translateDashboardText as td } from "@/lib/dashboard-i18n"
-import { createClient } from "@/lib/supabase/client"
 import { PushNotificationBell } from "@/components/push-notification-bell"
 import { NotificationSettingsPanel } from "@/components/notification-settings-panel"
 
@@ -100,6 +99,7 @@ function AuthScreen({
   onAuth: (s: DashboardSession) => void
   onBackupCode: (code: string) => void
 }) {
+  const { language } = useLanguage()
   const [mode, setMode]                   = useState<AuthMode>("login")
   const [showPw, setShowPw]               = useState(false)
   const [loading, setLoading]             = useState(false)
@@ -192,7 +192,7 @@ function AuthScreen({
     const res = await signInWithGoogle()
     setLoading(false)
     if (!res.success) { setError(res.error ?? "Google sign-in failed."); return }
-    setSession(res.user)
+    onAuth(res.user)
   }
 
   const handleForgotSend = async (e: React.FormEvent) => {
@@ -727,7 +727,7 @@ export default function ClientDashboard() {
         }
 
         setSessionState(session)
-        setIsVerified(session.isVerified)
+        setIsVerified(Boolean(session.isVerified))
         fetchBackupCode(session.id).then(code => {
           if (cancelled) return
           if (code) { setStoredBackup(code); storeBackupCode(code) }
@@ -747,42 +747,42 @@ export default function ClientDashboard() {
     return () => { cancelled = true }
   }, [])
 
-  const loadData = useCallback(async (s: DashboardSession) => {
+  const loadData = useCallback(async (_s: DashboardSession) => {
     setLoading(true)
-    const supabase = createClient()
+    try {
+      const response = await fetch("/api/dashboard/overview", { cache: "no-store" })
+      const payload = await response.json()
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error ?? "Could not load dashboard data.")
+      }
 
-    const { data: mems } = await supabase
-      .from("memberships")
-      .select("*")
-      .or(`email.eq.${s.email},user_id.eq.${s.userId}`)
-      .order("created_at", { ascending: false })
-    const all = mems ?? []
-    setVipMem(all.find((m: Record<string, unknown>) => String(m.plan ?? "").toLowerCase().includes("vip")) ?? null)
-    setMentorMem(all.find((m: Record<string, unknown>) => String(m.plan ?? "").toLowerCase().includes("mentor")) ?? null)
+      const all = (payload.memberships ?? []) as Record<string, unknown>[]
+      setVipMem(all.find(m => String(m.plan ?? "").toLowerCase().includes("vip")) ?? null)
+      setMentorMem(all.find(m => String(m.plan ?? "").toLowerCase().includes("mentor")) ?? null)
+      setPayments((payload.payments ?? []) as Record<string, unknown>[])
 
-    const { data: payData } = await supabase
-      .from("admin_submissions")
-      .select("id,created_at,payment_method,amount,utr,status,type")
-      .or(`email.eq.${s.email},user_id.eq.${s.userId}`)
-      .order("created_at", { ascending: false })
-      .limit(30)
-    setPayments(payData ?? [])
+      const buyData = (payload.buyOrders ?? []) as Record<string, unknown>[]
+      const sellData = (payload.sellOrders ?? []) as Record<string, unknown>[]
+      const combined: Record<string, unknown>[] = [
+        ...buyData.map(o => ({ ...o, _type: "Buy" })),
+        ...sellData.map(o => ({ ...o, _type: "Sell" })),
+      ].sort((a: Record<string, unknown>, b: Record<string, unknown>) => new Date(String(b.created_at ?? "")).getTime() - new Date(String(a.created_at ?? "")).getTime())
+      setUsdtOrders(combined)
 
-    const [{ data: buyData }, { data: sellData }] = await Promise.all([
-      supabase.from("usdt_buy_requests").select("*").or(`email.eq.${s.email},user_id.eq.${s.userId}`).order("created_at", { ascending: false }),
-      supabase.from("usdt_sell_requests").select("*").or(`email.eq.${s.email},user_id.eq.${s.userId}`).order("created_at", { ascending: false }),
-    ])
-    const combined = [
-      ...(buyData ?? []).map((o: Record<string, unknown>) => ({ ...o, _type: "Buy" })),
-      ...(sellData ?? []).map((o: Record<string, unknown>) => ({ ...o, _type: "Sell" })),
-    ].sort((a, b) => new Date(String(b.created_at)).getTime() - new Date(String(a.created_at)).getTime())
-    setUsdtOrders(combined)
-
-    const [sigs, stats] = await Promise.all([getVipSignals(), getPerformanceStats()])
-    setSignals(sigs.filter(sig => sig.status === "active").slice(0, 5))
-    setPerfStats(stats.slice(-6))
-
-    setLoading(false)
+      const [sigs, stats] = await Promise.all([getVipSignals(), getPerformanceStats()])
+      setSignals(sigs.filter(sig => sig.status === "active").slice(0, 5))
+      setPerfStats(stats.slice(-6))
+    } catch (err) {
+      console.error("[dashboard] load data failed:", err)
+      setVipMem(null)
+      setMentorMem(null)
+      setPayments([])
+      setUsdtOrders([])
+      setSignals([])
+      setPerfStats([])
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => { if (session) loadData(session) }, [session, loadData])
@@ -1069,7 +1069,7 @@ export default function ClientDashboard() {
                       <span className="font-bold text-foreground text-sm">{s.pair}</span>
                       <span className="text-xs text-muted-foreground">Entry: {s.entry}</span>
                       <span className="text-xs text-muted-foreground">SL: {s.stopLoss}</span>
-                      <span className="text-xs text-muted-foreground">TP: {s.takeProfit1}</span>
+                      <span className="text-xs text-muted-foreground">TP: {s.takeProfit}</span>
                     </div>
                   ))}
                   <Link href="/vip-signals" className="inline-flex items-center gap-2 text-sm text-primary hover:underline">
@@ -1111,11 +1111,11 @@ export default function ClientDashboard() {
                         <tbody>
                           {[...perfStats].reverse().map(s => (
                             <tr key={s.id} className="border-b border-border/40 hover:bg-secondary/20">
-                              <td className="px-3 py-2 text-xs font-medium text-foreground whitespace-nowrap">{s.monthLabel}</td>
+                              <td className="px-3 py-2 text-xs font-medium text-foreground whitespace-nowrap">{s.month} {s.year}</td>
                               <td className={`px-3 py-2 font-bold text-xs ${s.profitPercent >= 0 ? "text-green-400" : "text-red-400"}`}>{s.profitPercent >= 0 ? "+" : ""}{s.profitPercent}%</td>
                               <td className="px-3 py-2 text-xs text-foreground">{s.winRate}%</td>
                               <td className="px-3 py-2 text-xs text-foreground">{s.totalTrades}</td>
-                              <td className="px-3 py-2 text-xs"><span className="text-green-400">{s.winningTrades}W</span> / <span className="text-red-400">{s.losingTrades}L</span></td>
+                              <td className="px-3 py-2 text-xs"><span className="text-green-400">{s.wins}W</span> / <span className="text-red-400">{s.losses}L</span></td>
                             </tr>
                           ))}
                         </tbody>
