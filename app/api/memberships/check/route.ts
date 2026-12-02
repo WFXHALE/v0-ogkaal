@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
     const membership = await queryOne<Record<string, unknown>>(
       `SELECT id, user_id, email, name, plan, status, joined_at, expires_at, amount, notes, created_at
        FROM memberships
-       WHERE user_id = $1 OR LOWER(email) = LOWER($2)
+       WHERE user_id = $1 OR (NULLIF(user_id::text, '') IS NULL AND LOWER(email) = LOWER($2))
        ORDER BY created_at DESC
        LIMIT 1`,
       [session.sub, session.email],
